@@ -1,0 +1,53 @@
+version: 2
+
+models:
+  - name: sv_sales
+    description: >
+      TPC-H サンプルデータの販売分析の semantic view。純売上・注文数・購入顧客数・平均注文単価などの指標を、
+      地域・国・市場セグメント・注文ステータス・注文日の区分で引ける。指標の式と AI への指示・検証済みの質問をここに置き、
+      データは持たない（問い合わせのたびに fct_orders・dim_customers から計算する）。
+      Cortex Analyst・Cortex Agent・Semantic Studio から使う
+    data_tests:
+      # 指標の数字が marts から直接集計した値と一致すること（式と結合の誤りを見つける）
+      - semantic_view_matches:
+          arguments:
+            metric: orders.net_sales
+            dimensions: [orders.order_month, customers.region]
+            to: ref('mart_sales_by_region')
+            to_column: net_sales_amount
+            to_dimensions: [order_month, region_name]
+      - semantic_view_matches:
+          arguments:
+            metric: orders.order_count
+            dimensions: [orders.order_month, customers.region]
+            to: ref('mart_sales_by_region')
+            to_column: order_count
+            to_dimensions: [order_month, region_name]
+      - semantic_view_matches:
+          arguments:
+            metric: orders.ordering_customers
+            dimensions: [orders.order_month, customers.region]
+            to: ref('mart_sales_by_region')
+            to_column: customer_count
+            to_dimensions: [order_month, region_name]
+      - semantic_view_matches:
+          arguments:
+            metric: orders.total_units
+            dimensions: [orders.order_month, customers.region]
+            to: ref('mart_sales_by_region')
+            to_column: total_quantity
+            to_dimensions: [order_month, region_name]
+      # 区分を入れずに取った値が全体の合計になること
+      - semantic_view_matches:
+          arguments:
+            metric: orders.net_sales
+            to: ref('fct_orders')
+            to_column: net_sales_amount
+      # 顧客の指標が顧客ディメンションの行数と一致すること
+      - semantic_view_matches:
+          arguments:
+            metric: customers.customer_count
+            dimensions: [customers.region]
+            to: ref('dim_customers')
+            to_column: "1"
+            to_dimensions: [region_name]

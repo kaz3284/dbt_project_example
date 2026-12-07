@@ -9,18 +9,26 @@ Snowflakeをウェアハウスとして使用するdbtのサンプルプロジ�
 ```
 dbt/
 ├── dbt_project.yml        # プロジェクト設定
-├── packages.yml           # dbt_utilsなどのパッケージ依存
+├── packages.yml           # dbt_utils・dbt_semantic_view などのパッケージ依存
+├── ci/
+│   └── profiles.yml       # GitHub Actions 用の接続設定（値はすべて環境変数から取る）
 ├── macros/                # カスタムマクロ（詳細は macros/README.md 参照）
+│   └── semantic_view/     # semantic view のテストとデプロイ台帳（詳細は macros/semantic_view/README.md 参照）
 ├── seeds/
 │   ├── raw_address.csv    # サンプル用の住所生データ
 │   └── schema.yml         # シードのカラム定義
 └── models/
-    └── example/
-        ├── mp_address.sql      # サンプルモデル（raw_addressシードを参照）
-        └── schema.yml          # モデルのカラム定義
+    ├── example/
+    │   ├── mp_address.sql      # サンプルモデル（raw_addressシードを参照）
+    │   └── schema.yml          # モデルのカラム定義
+    ├── staging/           # TPC-H サンプルデータ（SNOWFLAKE_SAMPLE_DATA）の整形
+    ├── intermediate/      # 結合・集計の中間結果
+    ├── marts/             # 分析に使うテーブル（足せる量と区分の列）
+    └── semantic/          # semantic view（指標の定義。詳細は models/semantic/README.md 参照）
 ```
 
 > タグベースのマスキングポリシー自動適用の仕組みについては [`macros/README.md`](./macros/README.md) を参照してください。
+> semantic view の CI/CD と Semantic Studio との使い分けは [`../docs/semantic_view_ops.md`](../docs/semantic_view_ops.md) を参照してください。
 
 ## セットアップ
 

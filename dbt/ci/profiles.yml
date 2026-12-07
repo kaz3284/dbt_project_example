@@ -1,0 +1,37 @@
+# GitHub Actions（.github/workflows/）から使う接続設定。値はすべて環境変数から取る。
+# 手元の開発では ~/.dbt/profiles.yml（profiles.yml.example）を使い、このファイルは使わない。
+#
+# - ci:   PR ごとのスキーマ（DBT_SCHEMA=PR_<番号>）に作って確かめる
+# - prod: main にマージされたら本番のスキーマに作る
+#
+# 鍵はファイルに書き出さず、GitHub の Secret から環境変数で直接渡す（private_key に PEM の文字列をそのまま入れる）。
+dbt_example:
+  target: ci
+  outputs:
+    ci:
+      type: snowflake
+      account: "{{ env_var('SNOWFLAKE_ACCOUNT') }}"
+      user: "{{ env_var('SNOWFLAKE_USER') }}"
+      private_key: "{{ env_var('DBT_ENV_SECRET_SNOWFLAKE_PRIVATE_KEY') }}"
+      private_key_passphrase: "{{ env_var('DBT_ENV_SECRET_SNOWFLAKE_PRIVATE_KEY_PASSPHRASE', '') }}"
+      role: "{{ env_var('SNOWFLAKE_ROLE') }}"
+      database: "{{ env_var('SNOWFLAKE_DATABASE') }}"
+      warehouse: "{{ env_var('SNOWFLAKE_WAREHOUSE') }}"
+      schema: "{{ env_var('DBT_SCHEMA') }}"
+      threads: 4
+      query_tag: dbt_example_ci
+      client_session_keep_alive: false
+
+    prod:
+      type: snowflake
+      account: "{{ env_var('SNOWFLAKE_ACCOUNT') }}"
+      user: "{{ env_var('SNOWFLAKE_USER') }}"
+      private_key: "{{ env_var('DBT_ENV_SECRET_SNOWFLAKE_PRIVATE_KEY') }}"
+      private_key_passphrase: "{{ env_var('DBT_ENV_SECRET_SNOWFLAKE_PRIVATE_KEY_PASSPHRASE', '') }}"
+      role: "{{ env_var('SNOWFLAKE_ROLE') }}"
+      database: "{{ env_var('SNOWFLAKE_DATABASE') }}"
+      warehouse: "{{ env_var('SNOWFLAKE_WAREHOUSE') }}"
+      schema: "{{ env_var('DBT_SCHEMA') }}"
+      threads: 4
+      query_tag: dbt_example_prod
+      client_session_keep_alive: false

@@ -13,6 +13,12 @@ models:
         description: "顧客キー"
       - name: customer_name
         description: "顧客名"
+        config:
+          meta:
+            tag:
+              - type: masking_policy
+                name: masking_policy_security_level_1 #レベル1の情報保護
+                value: mask_hash #hash化：解読はできないが結合は可能
       - name: region_name
         description: "顧客の所属地域名"
       - name: nation_name

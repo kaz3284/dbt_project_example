@@ -1,6 +1,7 @@
-# Snowflake側マスキングポリシー設定
+# Snowflake側の設定（マスキングポリシー・semantic view の CI/CD）
 
-`dbt/macros/apply_tag_setting.sql` が前提とする、Snowflake側の環境構築・ロール・タグ・マスキングポリシーの定義一式です。
+`dbt/macros/apply_tag_setting.sql` が前提とする、Snowflake側の環境構築・ロール・タグ・マスキングポリシーの定義一式と、
+semantic view を GitHub Actions の CI/CD で運用するためのロール・スキーマ・ユーザーの定義（`semantic/`）です。
 dbtプロジェクトの一部ではなく、Snowflake上に**事前に一度だけ**適用しておく管理者作業のためのSQLです
 （`dbt run` 実行前にこれが無いと `Schema 'XXXX_DB.TAGS' does not exist or not authorized.` のようなエラーになります）。
 
@@ -21,11 +22,17 @@ dbtプロジェクトの一部ではなく、Snowflake上に**事前に一度だ
   - `02_create_masking_policies.sql` — マスキングポリシーを作成
   - `03_attach_masking_policies_to_tags.sql` — タグにマスキングポリシーを関連付け
   - `04_grants.sql` — dbt実行ロール（`DEVELOPER`）へタグ付与に必要な権限を付与
+- `semantic/` — semantic view を GitHub Actions の CI/CD で運用するためのロール・スキーマ・ユーザー（`init/`・`roles/`・`tags/` のあとに一度だけ実行）
+  - `01_roles_and_schemas.sql` — CI 用（`DBT_CI`）とデプロイ用（`DBT_DEPLOY`）のロール、本番（`ANALYTICS`）・サンドボックス（`SEMANTIC_SANDBOX`）・
+    デプロイ台帳（`SEMANTIC_VIEW_OPS`）のスキーマと権限を作成
+  - `02_ci_users.sql` — GitHub Actions が使うサービスユーザー（`DBT_CI_USER` / `DBT_DEPLOY_USER`）を作成し、公開鍵を登録
+  - `03_create_agent.sql` — 本番の semantic view を使う Cortex Agent を作成（最初の CD のあと）
+  - `04_verify.sql` — 権限のガードレールが効いているかの確認（人のロールから本番に作れないことなど）
 
 ## 前提
 
 - `models/example/schema.yml` の `meta.tag` で使われているタグ名・値と一致させています。
-  - タグ: `tags.masking_policy_secure_level_1`, `tags.masking_policy_secure_level_2`
+  - タグ: `tags.masking_policy_security_level_1`, `tags.masking_policy_security_level_2`
   - 値: `mask_hash`（hash化・結合可）, `mask_anonymous`（匿名化・結合不可）
 - `init/`・`roles/` はアカウント全体で一度だけ実行すれば十分です。
 - `tags/` はdbtが接続する**データベースごと**（`profiles.yml` の `DEV_DB` / `PROD_DB` や、実際の `TRIAL_DB` など）に
@@ -62,13 +69,34 @@ use database trial_db;  -- dbtが接続するデータベースに合わせて�
 3. `tags/03_attach_masking_policies_to_tags.sql` — タグにマスキングポリシーを関連付け（ACCOUNTADMIN相当。APPLY MASKING POLICY権限が必要）
 4. `tags/04_grants.sql` — dbt実行ロール（`DEVELOPER`）へタグ付与に必要な権限を付与（SECURITYADMIN/ACCOUNTADMIN相当）
 
+### 4. semantic view の CI/CD（`semantic/`。一度だけ）
+
+ACCOUNTADMIN を持つ人が、ファイルの中の `use role` に従って流します。GitHub 側の設定と全体の流れは
+[`docs/semantic_view_ops.md`](../docs/semantic_view_ops.md) を参照してください。
+
+1. `semantic/01_roles_and_schemas.sql` — ロール・スキーマ・権限を作成
+2. `semantic/02_ci_users.sql` — サービスユーザーを作成し、公開鍵を登録（鍵の作り方は `init/03_setup_keypair_auth.sql` と同じ。ユーザーごとに別の鍵を作る）
+3. GitHub Actions の `semantic view CD` を手で実行し、本番のスキーマに marts と semantic view を作る
+4. `semantic/03_create_agent.sql` — Cortex Agent を作成（DBT_DEPLOY）
+5. `semantic/04_verify.sql` — ガードレールの確認（エラーになるべき文を含むので1文ずつ流す）
+
+semantic view の権限の考え方:
+
+- 本番の semantic view は `DBT_DEPLOY` が所有します。Semantic Studio の Deploy は既存の semantic view を置き換えるので
+  所有権が要り、人のロール（`DEVELOPER`）からは本番に Deploy できません。画面で試すのは `SEMANTIC_SANDBOX` で行います
+- CI と CD でロールとユーザーを分けます。CI は PR のブランチのコードを動かすので、本番を変えられないようにします
+- マスキングのクリアランスは、本番の marts を作る `DBT_DEPLOY` だけに `SECURE_LEVEL_2` を付け、
+  `DBT_CI` は `SECURE_LEVEL_0`（マスクされた値だけを読める）にとどめます。CI のログに平文の個人情報を残さないためです
+- 読む権限は future grants で付けます。dbt は実行のたびに semantic view を作り直し、個別の grant
+  （Semantic Studio の Share で付けたものを含む）は次のデプロイで消えるためです
+
 ## 仕組み
 
 [こちらの記事](https://zenn.dev/dataheroes/articles/996125bc1737c1) の構成に合わせ、タグのレベル（level_1 / level_2）ごとに
 専用のマスキングポリシーを用意し、クエリを実行しているロールの「クリアランス」でマスキングの要否を判定します。
 
-- `tags.secure_level_1_string` — `IS_ROLE_IN_SESSION('SECURE_LEVEL_1')` が true なら平文参照可
-- `tags.secure_level_2_string` — `IS_ROLE_IN_SESSION('SECURE_LEVEL_2')` が true なら平文参照可
+- `tags.security_level_1_string` — `IS_ROLE_IN_SESSION('SECURE_LEVEL_1')` が true なら平文参照可
+- `tags.security_level_2_string` — `IS_ROLE_IN_SESSION('SECURE_LEVEL_2')` が true なら平文参照可
 
 クリアランスの判定はロールの列挙ではなく**ロールの包含関係**で行います。
 `roles/01_create_masking_clearance_roles.sql` で
@@ -88,7 +116,7 @@ use database trial_db;  -- dbtが接続するデータベースに合わせて�
 - `SECURE_LEVEL_0` / `SECURE_LEVEL_1` / `SECURE_LEVEL_2` は平文参照用のクリアランスロールです。
   実際にどのユーザー・ロールへ割り当てるかは `roles/01_create_masking_clearance_roles.sql` 内の例を
   組織のロール階層に合わせて調整してください。
-- 対象カラム（prefecture, city, zip, address, tel, fax）はすべて文字列型のため、文字列用ポリシーのみ用意しています。
+- 対象カラム（example の prefecture, city, zip, address, tel, fax と、marts の customer_name）はすべて文字列型のため、文字列用ポリシーのみ用意しています。
   数値・日付型の列にタグ付けする場合は同様のポリシーを追加してください。
 
 ## 新しいマスキング種別を追加する場合
