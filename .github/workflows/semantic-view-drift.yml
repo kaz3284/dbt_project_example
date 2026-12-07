@@ -1,0 +1,46 @@
+# 本番の semantic view が CI/CD の外（Semantic Studio の Deploy や手で流した SQL）で変えられていないかを毎日確かめる。
+# デプロイ台帳の定義と違っていたらジョブを失敗させ、GitHub の通知で気づけるようにする。差分はジョブのサマリーに出る。
+#
+# 読むだけなので CI 用のユーザーとロール（リポジトリの Variables / Secrets）で動かす。
+# production 環境を使うと、承認が要る設定にしたときに毎日の実行が承認待ちで止まるため。
+name: semantic view drift
+
+on:
+  schedule:
+    - cron: "0 0 * * *" # 毎日 9:00（JST）
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  drift:
+    name: ドリフトを確かめる
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SNOWFLAKE_ACCOUNT: ${{ vars.SNOWFLAKE_ACCOUNT }}
+      SNOWFLAKE_USER: ${{ vars.SNOWFLAKE_USER }}
+      SNOWFLAKE_ROLE: ${{ vars.SNOWFLAKE_ROLE }}
+      SNOWFLAKE_WAREHOUSE: ${{ vars.SNOWFLAKE_WAREHOUSE }}
+      SNOWFLAKE_DATABASE: ${{ vars.SNOWFLAKE_DATABASE }}
+      DBT_ENV_SECRET_SNOWFLAKE_PRIVATE_KEY: ${{ secrets.SNOWFLAKE_PRIVATE_KEY }}
+      PROD_SCHEMA: ${{ vars.SNOWFLAKE_PROD_SCHEMA }}
+      # 本番の semantic view を所有しているはずのロール（デプロイ用のロール）
+      EXPECTED_OWNER: ${{ vars.SNOWFLAKE_DEPLOY_ROLE }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scripts/semantic_view/requirements.txt
+      - name: ライブラリを入れる
+        run: pip install -r scripts/semantic_view/requirements.txt
+      - name: デプロイ台帳といまの定義を突き合わせる
+        run: >-
+          python scripts/semantic_view/drift.py
+          --schema "${SNOWFLAKE_DATABASE}.${PROD_SCHEMA}"
+          ${EXPECTED_OWNER:+--expected-owner "${EXPECTED_OWNER}"}

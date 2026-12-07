@@ -1,0 +1,67 @@
+# main に入ったら本番のスキーマに作る（CD）。
+#
+# dbt build で本番のスキーマ（SNOWFLAKE_PROD_SCHEMA）に marts と semantic view を作り、
+# semantic view を作るたびにその定義をデプロイ台帳に残す（dbt の post-hook。ドリフトの検知に使う）。
+#
+# 接続には production 環境の Variables / Secrets（デプロイ用のユーザーとロール）を使う。
+# 同じ名前のリポジトリの Variables / Secrets（CI 用）を、production 環境の値が上書きする。
+# production 環境の Deployment branches を main だけにして、PR のワークフローから本番の鍵を使えないようにする。
+name: semantic view CD
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "dbt/**"
+      - ".devcontainer/requirements.txt"
+      - ".github/workflows/semantic-view-cd.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# デプロイは並べて走らせず、順に流す
+concurrency:
+  group: semantic-view-cd
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: 本番のスキーマに作る
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 45
+    env:
+      SNOWFLAKE_ACCOUNT: ${{ vars.SNOWFLAKE_ACCOUNT }}
+      SNOWFLAKE_USER: ${{ vars.SNOWFLAKE_USER }}
+      SNOWFLAKE_ROLE: ${{ vars.SNOWFLAKE_ROLE }}
+      SNOWFLAKE_WAREHOUSE: ${{ vars.SNOWFLAKE_WAREHOUSE }}
+      SNOWFLAKE_DATABASE: ${{ vars.SNOWFLAKE_DATABASE }}
+      DBT_ENV_SECRET_SNOWFLAKE_PRIVATE_KEY: ${{ secrets.SNOWFLAKE_PRIVATE_KEY }}
+      DBT_SCHEMA: ${{ vars.SNOWFLAKE_PROD_SCHEMA }}
+      DBT_PROFILES_DIR: ${{ github.workspace }}/dbt/ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: .devcontainer/requirements.txt
+      - name: dbt を入れる
+        run: pip install -r .devcontainer/requirements.txt
+      - name: dbt deps
+        working-directory: dbt
+        run: dbt deps
+      - name: dbt build（本番のスキーマに作り、デプロイ台帳に残す）
+        working-directory: dbt
+        run: dbt build --target prod
+      - name: 結果を残す
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: semantic-view-cd-${{ github.run_number }}-${{ github.run_attempt }}
+          path: dbt/target/run_results.json
+          if-no-files-found: ignore
+          retention-days: 30

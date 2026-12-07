@@ -1,0 +1,102 @@
+# PR ごとに semantic view を作って確かめる（CI）。
+#
+#   1. 運用スクリプトの単体テスト（Snowflake に接続しない）
+#   2. dbt build で PR ごとのスキーマ（PR_<番号>）に marts と semantic view を作ってテストする。
+#      semantic_view_matches で、指標の数字が marts から直接集計した値と一致することを確かめる
+#   3. Cortex Analyst に評価の質問を投げ、正答率がしきい値を下回ったら失敗させる（評価ゲート）
+#
+# 接続にはリポジトリの Variables / Secrets（CI 用のユーザーとロール）を使う。
+# CI のロールは PR_<番号> のスキーマにしか書き込めず、本番のスキーマは変えられない（snowflake_setup/semantic/）。
+# 設定する値の一覧は docs/semantic_view_ops.md。
+name: semantic view CI
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "dbt/**"
+      - "scripts/semantic_view/**"
+      - ".devcontainer/requirements.txt"
+      - ".github/workflows/semantic-view-ci.yml"
+
+permissions:
+  contents: read
+
+# 同じ PR に続けて push したら、前の実行は止める（同じスキーマを取り合わないように）
+concurrency:
+  group: semantic-view-ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  unit-test:
+    name: 運用スクリプトの単体テスト
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scripts/semantic_view/requirements.txt
+      - name: ライブラリを入れる
+        run: pip install -r scripts/semantic_view/requirements.txt pytest
+      - name: 単体テスト
+        run: python -m pytest scripts/semantic_view/tests -q
+
+  build-and-evaluate:
+    name: PR のスキーマに作って評価する
+    needs: unit-test
+    # fork からの PR には Secrets が渡らないので動かさない
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SNOWFLAKE_ACCOUNT: ${{ vars.SNOWFLAKE_ACCOUNT }}
+      SNOWFLAKE_USER: ${{ vars.SNOWFLAKE_USER }}
+      SNOWFLAKE_ROLE: ${{ vars.SNOWFLAKE_ROLE }}
+      SNOWFLAKE_WAREHOUSE: ${{ vars.SNOWFLAKE_WAREHOUSE }}
+      SNOWFLAKE_DATABASE: ${{ vars.SNOWFLAKE_DATABASE }}
+      # dbt は DBT_ENV_SECRET_ で始まる環境変数の値をログに出さない。運用スクリプトも同じ変数から鍵を読む
+      DBT_ENV_SECRET_SNOWFLAKE_PRIVATE_KEY: ${{ secrets.SNOWFLAKE_PRIVATE_KEY }}
+      DBT_SCHEMA: PR_${{ github.event.pull_request.number }}
+      DBT_PROFILES_DIR: ${{ github.workspace }}/dbt/ci
+      EVAL_MIN_PASS_RATE: ${{ vars.SEMANTIC_VIEW_EVAL_MIN_PASS_RATE || '0.8' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            .devcontainer/requirements.txt
+            scripts/semantic_view/requirements.txt
+      - name: dbt と運用スクリプトのライブラリを入れる
+        run: pip install -r .devcontainer/requirements.txt -r scripts/semantic_view/requirements.txt
+      - name: dbt deps
+        working-directory: dbt
+        run: dbt deps
+      - name: dbt build（PR_<番号> のスキーマに作ってテストする）
+        working-directory: dbt
+        run: dbt build --target ci
+      - name: Cortex Analyst で評価する（評価ゲート）
+        run: >-
+          python scripts/semantic_view/evaluate.py
+          --schema "${SNOWFLAKE_DATABASE}.${DBT_SCHEMA}"
+          --evals scripts/semantic_view/evals
+          --min-pass-rate "${EVAL_MIN_PASS_RATE}"
+          --output eval_results.json
+      - name: 結果を残す
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: semantic-view-ci-pr${{ github.event.pull_request.number }}-${{ github.run_attempt }}
+          path: |
+            eval_results.json
+            dbt/target/run_results.json
+          if-no-files-found: ignore
+          retention-days: 14

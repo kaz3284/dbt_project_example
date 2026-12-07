@@ -1,0 +1,79 @@
+# sv_sales の評価の質問。CI（evaluate.py）で PR ごとの semantic view に投げ、AI の答えを確かめる。
+#
+# 質問の作り方の約束:
+# - 検証済みの質問（sv_sales.sql の ai_verified_queries）と同じ質問は入れない。
+#   検証済みの SQL がそのまま返るだけになり、同義語・説明・AI への指示の良し悪しを測れないため
+# - 期待する SQL（sql）は semantic view を通さず、marts（{schema}.fct_orders など）から直接集計する。
+#   semantic view の指標の式の誤りも見つけるため
+# - 指標を取り違えやすい組み合わせを入れる（顧客数と購入顧客数、平均注文単価の割り方など）
+# - 答えられない質問（expect: decline）も入れる。近い列から推測して答えてしまわないことを確かめる
+# - 顧客名などの個人を表す列を答えに含む質問は入れない。失敗の理由に値がそのまま出て、GitHub Actions のログに残るため
+#
+# 項目:
+#   name           質問の名前（ファイルの中で一意）
+#   question       AI に投げる質問
+#   expect         answer（既定。期待する結果と一致すること）/ decline（SQL を作らずに断ること）
+#   sql            期待する結果を出す SQL。{schema} は marts のスキーマ（DB.SCHEMA。evaluate.py の --marts-schema、省略すると --schema）に置き換わる
+#   compare        exact（既定。行の並びは問わない）/ first_rows（先頭の行が並びも含めて一致すること）
+#   match_columns  比べる列（省略するとすべて）。AI が添える列が変わるときに、答えの本体だけを比べる
+#   tolerance      数値の許容誤差（相対。既定 1e-4）
+semantic_view: sv_sales
+
+questions:
+  - name: net_sales_by_region_1995
+    question: 1995年の地域別の売上を教えて
+    sql: |
+      select region_name, sum(net_sales_amount) as net_sales
+      from {schema}.fct_orders
+      where year(order_date) = 1995
+      group by region_name
+
+  - name: open_orders_1998
+    question: 1998年に受けた注文のうち、未完了のものは何件ある？
+    sql: |
+      select count(*) as order_count
+      from {schema}.fct_orders
+      where year(order_date) = 1998
+        and order_status = 'O'
+
+  # 「注文した顧客数」は購入顧客数（ordering_customers）。登録顧客数（customer_count）と取り違えないこと
+  - name: automobile_ordering_customers_by_year
+    question: AUTOMOBILE セグメントで注文した顧客の数を年ごとに出して
+    sql: |
+      select year(o.order_date) as order_year, count(distinct o.customer_key) as ordering_customers
+      from {schema}.fct_orders as o
+      inner join {schema}.dim_customers as c
+        on o.customer_key = c.customer_key
+      where c.market_segment = 'AUTOMOBILE'
+      group by year(o.order_date)
+
+  # 「登録されている顧客」は注文の有無を問わない顧客数（customer_count）
+  - name: registered_customers_by_segment
+    question: 市場セグメントごとに、登録されている顧客は何社？
+    sql: |
+      select market_segment, count(*) as customer_count
+      from {schema}.dim_customers
+      group by market_segment
+
+  # 平均注文単価は「純売上の合計 ÷ 注文数」。先頭の行（国）だけを比べる
+  - name: top_nation_by_avg_order_value_1997
+    question: 1997年に平均注文単価がいちばん高かった国は？
+    compare: first_rows
+    match_columns: [nation_name]
+    sql: |
+      select nation_name, sum(net_sales_amount) / count(*) as avg_order_value
+      from {schema}.fct_orders
+      where year(order_date) = 1997
+      group by nation_name
+      order by avg_order_value desc
+      limit 1
+
+  # 原価を持たないので利益は出せない。純売上から推測しないこと
+  - name: decline_profit_margin
+    question: 地域別の利益率を教えて
+    expect: decline
+
+  # 出荷日は semantic view に無い。注文日から推測しないこと
+  - name: decline_shipping_days
+    question: 注文から出荷までに平均で何日かかっている？
+    expect: decline

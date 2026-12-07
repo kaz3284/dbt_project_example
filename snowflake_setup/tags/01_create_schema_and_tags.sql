@@ -14,12 +14,12 @@ create schema if not exists tags
   comment = 'マスキングポリシー用タグを格納するスキーマ';
 
 -- レベル1: 結合可能な形での保護（hash化など）を想定するタグ
-create tag if not exists tags.masking_policy_secure_level_1
+create tag if not exists tags.masking_policy_security_level_1
   allowed_values 'mask_hash', 'mask_anonymous'
   comment = 'レベル1の情報保護（例: hash化。値の一致による結合は可能）を表すタグ';
 
 -- レベル2: より強い保護（匿名化など）を想定するタグ
-create tag if not exists tags.masking_policy_secure_level_2
+create tag if not exists tags.masking_policy_security_level_2
   allowed_values 'mask_hash', 'mask_anonymous'
   comment = 'レベル2の情報保護（例: 匿名化。値の一致による結合も不可）を表すタグ';
 

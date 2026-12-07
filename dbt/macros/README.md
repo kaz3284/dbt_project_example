@@ -17,7 +17,7 @@
        meta:
          tag:
            - type: masking_policy
-             name: masking_policy_secure_level_2
+             name: masking_policy_security_level_2
              value: mask_anonymous
    ```
 
@@ -26,4 +26,4 @@
 
 これにより、モデルをビルドするたびに、あらかじめ定義したマスキングポリシー用タグがカラムへ自動的に反映されます。
 
-> 事前にSnowflake側でロール（`DEVELOPER`、`SECURE_LEVEL_1`/`SECURE_LEVEL_2`）、タグ（`tags.masking_policy_secure_level_1` など）、マスキングポリシー（`mask_hash` / `mask_anonymous` など）を作成・アタッチしておく必要があります。これらの定義SQLは [`snowflake_setup/`](../../snowflake_setup/README.md) にまとまっています（`init/` → `roles/` → `tags/` の順で適用）。dbtを実行する前に、接続先のデータベースに対して一度適用してください。
+> 事前にSnowflake側でロール（`DEVELOPER`、`SECURE_LEVEL_1`/`SECURE_LEVEL_2`）、タグ（`tags.masking_policy_security_level_1` など）、マスキングポリシー（`mask_hash` / `mask_anonymous` など）を作成・アタッチしておく必要があります。これらの定義SQLは [`snowflake_setup/`](../../snowflake_setup/README.md) にまとまっています（`init/` → `roles/` → `tags/` の順で適用）。dbtを実行する前に、接続先のデータベースに対して一度適用してください。

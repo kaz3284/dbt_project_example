@@ -11,6 +11,13 @@ models:
           - not_null
       - name: customer_name
         description: "顧客名"
+        # マスキングは元のテーブルに付け、semantic view（models/semantic/）経由の問い合わせにも効かせる
+        config:
+          meta:
+            tag:
+              - type: masking_policy
+                name: masking_policy_security_level_1 #レベル1の情報保護
+                value: mask_hash #hash化：解読はできないが結合は可能
       - name: market_segment
         description: "市場セグメント（例: BUILDING, AUTOMOBILE など）"
       - name: account_balance

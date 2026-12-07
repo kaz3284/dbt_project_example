@@ -45,9 +45,23 @@ models:
       +materialized: ephemeral
     marts:
       +materialized: table
+    # semantic view（指標の定義）。データを持たず、問い合わせのたびに marts から計算する（models/semantic/README.md）
+    semantic:
+      +materialized: semantic_view
+      # 作ったときの定義（YAML）をデプロイ台帳に残す。Semantic Studio などから上書きされたことを見つけるため
+      +post-hook:
+        - "{{ record_semantic_view_deployment() }}"
   # タグベースマスキングポリシー適用のためのマクロ起動設定
   +post-hook:
     - "{{ apply_tag_setting() }}"
+
+vars:
+  # semantic view のデプロイ台帳を置くスキーマ（接続先のデータベースに作る）。
+  # 本番のモデルの出力先とは別のスキーマにし、デプロイ用のロールだけが書き込めるようにする（snowflake_setup/semantic/）
+  semantic_view_ledger_schema: SEMANTIC_VIEW_OPS
+  # 台帳に記録する target。本番へのデプロイ（GitHub Actions の CD）だけを記録する。
+  # 開発者の手元や PR のビルドは記録しない（PR のロールに台帳を書かせると、台帳を書き換えてドリフトを隠せてしまうため）
+  semantic_view_ledger_targets: ["prod"]
 
 # Configuring seeds
 # 先頭ゼロを含む値（address列など）が数値型に推論されて桁落ちしないよう型を明示

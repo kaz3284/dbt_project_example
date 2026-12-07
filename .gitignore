@@ -1,3 +1,10 @@
 logs/
 
 .DS_store
+
+# Python（scripts/semantic_view の実行・テストで作られる）
+__pycache__/
+.pytest_cache/
+
+# dbt が profiles.yml と同じディレクトリに作る利用者 ID（dbt/ci/ を DBT_PROFILES_DIR にしたとき）
+.user.yml

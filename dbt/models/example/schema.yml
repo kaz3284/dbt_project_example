@@ -14,7 +14,7 @@ models:
           meta:
             tag:
               - type: masking_policy
-                name: masking_policy_secure_level_1 #レベル1の情報保護
+                name: masking_policy_security_level_1 #レベル1の情報保護
                 value: mask_hash #hash化：解読はできないが結合
       - name: city
         description: "市区町村"
@@ -22,7 +22,7 @@ models:
           meta:
             tag:
               - type: masking_policy
-                name: masking_policy_secure_level_1 #レベル1の情報保護
+                name: masking_policy_security_level_1 #レベル1の情報保護
                 value: mask_hash #hash化：解読はできないが結合は可能
       - name: zip
         description: "郵便番号"
@@ -30,7 +30,7 @@ models:
           meta:
             tag:
               - type: masking_policy
-                name: masking_policy_secure_level_2 #レベル2の情報保護
+                name: masking_policy_security_level_2 #レベル2の情報保護
                 value: mask_anonymous #匿名化：解読も結合も不可能
       - name: address
         description: "番地"
@@ -38,7 +38,7 @@ models:
           meta:
             tag:
               - type: masking_policy
-                name: masking_policy_secure_level_2
+                name: masking_policy_security_level_2
                 value: mask_anonymous
       - name: tel
         description: "電話番号"
@@ -46,7 +46,7 @@ models:
           meta:
             tag:
               - type: masking_policy
-                name: masking_policy_secure_level_2
+                name: masking_policy_security_level_2
                 value: mask_anonymous
       - name: fax
         description: "FAX番号"
@@ -54,6 +54,6 @@ models:
           meta:
             tag:
               - type: masking_policy
-                name: masking_policy_secure_level_2
+                name: masking_policy_security_level_2
                 value: mask_anonymous
 

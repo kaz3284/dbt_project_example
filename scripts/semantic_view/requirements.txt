@@ -1,0 +1,7 @@
+# semantic view の運用スクリプト（scripts/semantic_view/）が使うライブラリ。
+# GitHub Actions では dbt（.devcontainer/requirements.txt）と一緒に入れる
+snowflake-connector-python>=3.12,<5
+cryptography>=42
+PyJWT>=2.8,<3
+requests>=2.31,<3
+PyYAML>=6,<7
